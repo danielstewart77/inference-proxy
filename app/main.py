@@ -30,7 +30,7 @@ from app.auth import (
     resolve_requester_role,
     validate_api_key,
 )
-from app.config import config
+from app.config import DEFAULT_SESSION_SECRET, config
 from app.db import SessionLocal, get_session
 from app.deployments import listing_for, provider_limits_report
 from app.orm import Model
@@ -94,6 +94,14 @@ def create_app() -> FastAPI:
     # ---- Startup ------------------------------------------------------------
     @app.on_event("startup")
     async def _startup():
+        if config.session_secret.strip() in ("", DEFAULT_SESSION_SECRET):
+            # Said and stopped, not carried on: with the shipped value anyone
+            # can forge the cookie that makes them the administrator.
+            raise RuntimeError(
+                "SESSION_SECRET is unset or still the shipped default "
+                f"({DEFAULT_SESSION_SECRET!r}), so anyone could forge an "
+                "administrator's session. Set it to a long random value in the "
+                "proxy's settings and start again.")
         async with SessionLocal() as session:
             n = await refresh_key_cache(session)
             print(f"[startup] proxy key cache loaded: {n} active key(s)", flush=True)
