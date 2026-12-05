@@ -76,6 +76,9 @@ if PG_DSN:
 # that was not pointed at a test's own schema finds no tables, and says so.
 os.environ["DATABASE_URL"] = PG_DSN
 os.environ["DB_SCHEMA"] = "proxy_test_unbound"
+# A proxy refuses to start on the shipped session secret, so a suite that
+# starts the app names a value of its own.
+os.environ.setdefault("SESSION_SECRET", "test-session-secret-not-the-shipped-default")
 
 import psycopg  # noqa: E402
 import pytest  # noqa: E402

@@ -10,6 +10,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+#: What the settings file ships with, and what the code falls back to. A proxy
+#: that signs its admin sessions with a value everyone can read lets anyone
+#: write themselves an administrator's session, so `main` refuses to start on it.
+DEFAULT_SESSION_SECRET = "change-me-in-production"
+# `openssl rand -hex 32` is 64 characters; anything under this is guessable.
+MIN_SESSION_SECRET_LENGTH = 16
+
+
 class Config:
     # Upstream deployments (target_uri / credential / api_version) live in the
     # `models` table, one row per deployment. There is no global upstream
@@ -54,7 +62,7 @@ class Config:
 
     # Admin console. The admin is a single operator identity held in env, not
     # a row in the database — there is no user table any more, only clients.
-    session_secret: str = os.getenv("SESSION_SECRET", "change-me-in-production")
+    session_secret: str = os.getenv("SESSION_SECRET", DEFAULT_SESSION_SECRET)
     admin_username: str = os.getenv("ADMIN_USERNAME", "")
     admin_password: str = os.getenv("ADMIN_PASSWORD", "")
 
