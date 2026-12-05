@@ -14,6 +14,8 @@ load_dotenv()
 #: that signs its admin sessions with a value everyone can read lets anyone
 #: write themselves an administrator's session, so `main` refuses to start on it.
 DEFAULT_SESSION_SECRET = "change-me-in-production"
+# `openssl rand -hex 32` is 64 characters; anything under this is guessable.
+MIN_SESSION_SECRET_LENGTH = 16
 
 
 class Config:

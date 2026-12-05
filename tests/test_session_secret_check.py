@@ -15,7 +15,7 @@ def _start():
         pass
 
 
-@pytest.mark.parametrize("value", [main.DEFAULT_SESSION_SECRET, "", "  "])
+@pytest.mark.parametrize("value", [main.DEFAULT_SESSION_SECRET, "", "  ", "short"])
 def test_the_proxy_refuses_to_start_on_the_shipped_or_an_empty_session_secret(
         monkeypatch, value):
     monkeypatch.setattr(main.config, "session_secret", value)
