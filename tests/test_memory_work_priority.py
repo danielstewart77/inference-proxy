@@ -11,9 +11,14 @@ BODY = {"model": "asked-name", "messages": [{"role": "user", "content": "save th
         "priority": -10}
 
 
-def test_memory_works_priority_reaches_the_local_model_server():
+import pytest
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:11437", "localhost:11434", "[::1]:11437",
+                                  "host.docker.internal:11437"])
+def test_memory_works_priority_reaches_the_local_model_server(host):
     sent = native_passthrough_body(BODY, model="qwen4-35b-q8-131k", stream=False,
-                                   upstream_url="http://127.0.0.1:11437/v1/chat/completions")
+                                   upstream_url=f"http://{host}/v1/chat/completions")
 
     assert sent["priority"] == BODY["priority"]
     assert sent["model"] == "qwen4-35b-q8-131k"
