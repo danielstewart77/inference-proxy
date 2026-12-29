@@ -20,6 +20,7 @@ import json
 import time
 import uuid
 from typing import AsyncIterator, Optional
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -603,6 +604,29 @@ async def _handle_completions(
     )
 
 
+#: Hosts that are a model server on this machine. vLLM's priority scheduling
+#: lives there (hive feature 1119); a hosted provider does not schedule by a
+#: request's priority and a strict one refuses a field it does not know.
+_LOCAL_UPSTREAM_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "host.docker.internal"})
+
+
+def native_passthrough_body(body: dict, *, model: str, stream: bool, upstream_url: str) -> dict:
+    """The body a native Chat Completions upstream is sent.
+
+    The caller's body whole, under the deployment's model name. A request's
+    `priority` — how the hive marks memory work to be served ahead of the
+    other requests waiting for the local model server — goes only to a model
+    server on this machine; for a hosted provider it is taken off rather than
+    have the provider refuse the request.
+    """
+    out = dict(body)
+    out["model"] = model
+    out["stream"] = stream
+    if "priority" in out and (urlsplit(upstream_url).hostname or "") not in _LOCAL_UPSTREAM_HOSTS:
+        del out["priority"]
+    return out
+
+
 async def forward_chat_completion(
     session: AsyncSession,
     body: dict,
@@ -672,9 +696,9 @@ async def forward_chat_completion(
             )
 
         # Native Chat Completions upstream — passthrough.
-        passthrough_body = dict(body)
-        passthrough_body["model"] = target.name
-        passthrough_body["stream"] = is_streaming
+        passthrough_body = native_passthrough_body(
+            body, model=target.name, stream=is_streaming, upstream_url=target.upstream_url,
+        )
         if is_streaming:
             return await _stream_native_chat_passthrough(
                 target.upstream_url, headers, passthrough_body, target,

@@ -16,6 +16,14 @@ from app.utils import log
 
 _shared_client: httpx.AsyncClient | None = None
 
+#: How long an upstream answer may go silent before the proxy gives up on it.
+#: Thirty minutes: the local model server is one card shared by every mind, so
+#: a request can wait behind the longest running one (12.5 minutes seen) and be
+#: paused and resumed by the server, with nothing on the wire meanwhile, and
+#: none of that is a failure (hive feature 1119). Connecting keeps its five.
+UPSTREAM_READ_TIMEOUT_SECONDS = 30 * 60
+UPSTREAM_TIMEOUT_SECONDS = 300.0
+
 
 def shared_client() -> httpx.AsyncClient:
     """Process-wide upstream HTTP client.
@@ -27,7 +35,7 @@ def shared_client() -> httpx.AsyncClient:
     global _shared_client
     if _shared_client is None or _shared_client.is_closed:
         _shared_client = httpx.AsyncClient(
-            timeout=300.0,
+            timeout=httpx.Timeout(UPSTREAM_TIMEOUT_SECONDS, read=UPSTREAM_READ_TIMEOUT_SECONDS),
             limits=httpx.Limits(
                 max_connections=100,
                 max_keepalive_connections=20,
