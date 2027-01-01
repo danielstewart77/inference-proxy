@@ -24,6 +24,15 @@ def log(msg: str) -> None:
     _file_logger.info(msg)
 
 
+def redacted_credential(value: object) -> str:
+    """A presented credential as it may be logged: whether one was presented
+    and how long it is, never the value itself. A key that lands in the log
+    opens the gateway, the memory store and the tools with it (review 887,
+    J1), so the log carries the shape of the failure, not the secret."""
+    text = str(value or "")
+    return f"<present, {len(text)} chars>" if text else "<absent>"
+
+
 class ConnectionLoggerMiddleware:
     """ASGI middleware that logs every incoming WebSocket connection before routing."""
 

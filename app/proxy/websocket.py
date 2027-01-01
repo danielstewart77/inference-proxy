@@ -21,7 +21,7 @@ from app.azure import (
 from app.db import SessionLocal
 from app.deployments import build_upstream_headers, reject_wrong_protocol, resolve_deployment
 from app.proxy.overflow import overflow_failed_event, overflow_message
-from app.utils import log
+from app.utils import log, redacted_credential
 
 router = APIRouter()
 ENDPOINT_LABEL = "responses"
@@ -48,9 +48,13 @@ async def responses_websocket(websocket: WebSocket):
     api_key_header = websocket.headers.get("api-key")
 
     if not validate_api_key(auth_header, api_key_header or api_key):
+        # The presented values themselves are never logged: a key that lands
+        # in proxy.log opens the gateway, the memory store and the tools with
+        # it (review 887, J1). Which slot was empty is the whole of what the
+        # line is for.
         log(
-            f"[Responses WS] Auth failed — authorization={auth_header!r}, "
-            f"api-key={api_key_header!r}, query api_key={api_key!r}"
+            f"[Responses WS] Auth failed — authorization={redacted_credential(auth_header)}, "
+            f"api-key={redacted_credential(api_key_header)}, query api_key={redacted_credential(api_key)}"
         )
         await websocket.send_text(json.dumps({"error": "Invalid API key"}))
         await websocket.close(code=4003, reason="Invalid API key")

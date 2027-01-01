@@ -39,7 +39,7 @@ from app.proxy import websocket as ws_router
 from app.retention import usage_prune_loop
 from app.status import connectivity_probe_loop
 from app.status import router as status_router
-from app.utils import ConnectionLoggerMiddleware, log
+from app.utils import ConnectionLoggerMiddleware, log, redacted_credential
 
 # Site favicon, loaded once at import. Served at /favicon.svg and /favicon.ico.
 _FAVICON_SVG = (Path(__file__).resolve().parent / "static" / "favicon.svg").read_bytes()
@@ -255,9 +255,13 @@ def create_app() -> FastAPI:
     # ---- Catch-all (must be last) -------------------------------------------
     @app.websocket("/{path:path}")
     async def websocket_catch_all(ws: WebSocket):
+        # Never the credential: a mind connects to an unknown socket path
+        # carrying its hive key, whether or not the proxy knows it, and the
+        # key also opens the gateway, the memory store and the tools (review
+        # 887, J1). The HTTP catch-all below redacts the same way.
         log(
             f"[WS Catch-All] Unexpected WebSocket path: {ws.url.path} "
-            f"headers: authorization={ws.headers.get('authorization', 'none')!r} "
+            f"headers: authorization={redacted_credential(ws.headers.get('authorization'))} "
             f"sec-websocket-protocol={ws.headers.get('sec-websocket-protocol', 'none')!r}"
         )
         await ws.accept()
