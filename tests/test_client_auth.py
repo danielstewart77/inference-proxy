@@ -102,3 +102,37 @@ def test_admin_login_matches_configured_credentials(monkeypatch):
     assert verify_admin_credentials("daniel", "correct-horse")
     assert not verify_admin_credentials("daniel", "wrong")
     assert not verify_admin_credentials("someone", "correct-horse")
+
+
+async def test_a_cached_key_is_not_trusted_once_the_cache_outlives_its_limit(
+    session, monkeypatch
+):
+    """Review 887, minor: the refresh loop keeps the last good cache when the
+    database is unreachable, so a key revoked during an outage used to stay
+    valid for the length of the silence. Past the staleness limit the cache
+    refuses, and a successful refresh reads the revocation."""
+    import time as _time
+
+    from sqlalchemy import update
+
+    from app import auth
+    from app.orm import ApiKey
+
+    real_monotonic = _time.monotonic
+    raw = await _issue(session, "stale-cache-client")
+    await auth.refresh_key_cache(session)
+    assert auth.validate_api_key(None, raw)
+
+    # Revoked in the database; no refresh succeeds after, as when the
+    # database is unreachable, so the cache keeps the key.
+    await session.execute(update(ApiKey).values(revoked=True))
+    await session.commit()
+    monkeypatch.setattr(
+        auth.time, "monotonic",
+        lambda: real_monotonic() + auth.KEY_CACHE_MAX_STALE_SECONDS + 1)
+    assert not auth.validate_api_key(None, raw)
+
+    # The database answers again: the refresh reads the revocation.
+    monkeypatch.setattr(auth.time, "monotonic", real_monotonic)
+    await auth.refresh_key_cache(session)
+    assert not auth.validate_api_key(None, raw)
