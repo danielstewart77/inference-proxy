@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import hmac
 import secrets
+import time
 from typing import Optional
 
 from fastapi import HTTPException, Request, status
@@ -43,6 +44,17 @@ def generate_proxy_key() -> str:
 _DB_KEY_HASHES: frozenset[str] = frozenset()
 _DB_KEY_LOOKUP: dict[str, tuple[int, int, bool]] = {}
 
+#: How long the key cache may outlive its last successful read of the
+#: database before a presented key is refused rather than trusted. The
+#: refresh loop keeps the last good cache when the read fails, and with no
+#: limit a key revoked during a database outage stayed valid for the length
+#: of the silence (review 887, minor). Every failed read is logged by the
+#: loop, so an operator sees the outage the refusal comes from.
+KEY_CACHE_MAX_STALE_SECONDS = 3600.0
+
+#: time.monotonic() of the last successful refresh; 0.0 before the first.
+_KEY_CACHE_LOADED_AT = 0.0
+
 
 def _hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
@@ -54,7 +66,7 @@ async def refresh_key_cache(session: AsyncSession) -> int:
     Excludes revoked keys and keys whose owning client is disabled. Returns
     cache size.
     """
-    global _DB_KEY_HASHES, _DB_KEY_LOOKUP
+    global _DB_KEY_HASHES, _DB_KEY_LOOKUP, _KEY_CACHE_LOADED_AT
     rows = (
         await session.execute(
             select(ApiKey.key_hash, ApiKey.client_id, ApiKey.id, Client.privileged)
@@ -66,6 +78,7 @@ async def refresh_key_cache(session: AsyncSession) -> int:
     new_lookup = {row[0]: (row[1], row[2], bool(row[3])) for row in rows}
     _DB_KEY_LOOKUP = new_lookup
     _DB_KEY_HASHES = frozenset(new_lookup.keys())
+    _KEY_CACHE_LOADED_AT = time.monotonic()
     return len(_DB_KEY_HASHES)
 
 
@@ -119,9 +132,16 @@ def validate_api_key(
     The presented credential must hash to an issued proxy key. There is no
     prefix shortcut — an upstream provider key or OAuth token presented by a
     caller is not recognized and gets a 401 like any other unknown token.
+
+    A cache that has outlived `KEY_CACHE_MAX_STALE_SECONDS` without a
+    successful read of the database refuses instead of trusting: a key
+    revoked during a database outage must not stay valid for the length of
+    the silence (review 887, minor).
     """
     raw_key = _raw_key_from_headers(authorization, api_key_header)
     if not raw_key:
+        return False
+    if time.monotonic() - _KEY_CACHE_LOADED_AT > KEY_CACHE_MAX_STALE_SECONDS:
         return False
     return _hash_key(raw_key) in _DB_KEY_HASHES
 
